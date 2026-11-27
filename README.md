@@ -1,5 +1,3 @@
-# Coded by Gemini Hydrogen
-
 # Greater Montreal Multimodal Transit Operating Cost & 2026 Fare Calculator
 
 A focused, Montreal-only multimodal transit calculator merging **REM**, **STM Métro**, **STM Bus**, **STL Bus**, and **exo Bus** into a single unified routing graph (`12,861` stops, `477` lines) to estimate hypothetical per-mode operating costs and 2026 ARTM fares for any commute from **A to B**.
