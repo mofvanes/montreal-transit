@@ -1,4 +1,4 @@
-/* Binary Min-Heap Dijkstra with Track/Haversine Rail Mode, Map Pins & Multiple Commute Options */
+/* Binary Min-Heap Dijkstra with Cross-Walk Transfer Tracking, Indoor Interchanges & Commute Options */
 
 class MinHeap {
   constructor() {
@@ -50,21 +50,24 @@ export function haversineKm(lat1, lon1, lat2, lon2) {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-export function buildAdjacency(data, includeUpcoming, railDistMode = 'track') {
+export function buildAdjacency(data, includeUpcoming, railDistMode = 'track', includeExoTrain = true) {
   const n = data.nodes.length;
   const adj = Array.from({ length: n }, () => []);
   const active = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    active[i] = includeUpcoming || data.nodes[i][7] !== 'upcoming' ? 1 : 0;
+    const upOk = includeUpcoming || data.nodes[i][7] !== 'upcoming';
+    const exoOk = includeExoTrain || data.nodes[i][4] !== 'exo Train';
+    active[i] = upOk && exoOk ? 1 : 0;
   }
   for (let i = 0; i < data.edges.length; i++) {
     const [u, v, trackKm, lineKey, mode] = data.edges[i];
     if (!active[u] || !active[v]) continue;
     const lineObj = data.lines[lineKey];
     if (lineObj?.upcoming && !includeUpcoming) continue;
+    if (mode === 'exo_train' && !includeExoTrain) continue;
 
     let distKm = trackKm;
-    if (railDistMode === 'haversine' && (mode === 'rem' || mode === 'metro')) {
+    if (railDistMode === 'haversine' && (mode === 'rem' || mode === 'metro' || mode === 'exo_train')) {
       const nu = data.nodes[u];
       const nv = data.nodes[v];
       distKm = haversineKm(nu[2], nu[3], nv[2], nv[3]);
@@ -91,6 +94,14 @@ function findNearestStops(data, active, lat, lng, maxCount = 12) {
   return picked;
 }
 
+function isIndoorStationInterchange(data, u, v, dist) {
+  if (u >= data.nodes.length || v >= data.nodes.length) return false;
+  const nu = data.nodes[u];
+  const nv = data.nodes[v];
+  const rail = (ag) => ag === 'REM' || ag === 'STM Metro' || ag === 'exo Train';
+  return rail(nu[4]) && rail(nv[4]) && dist <= 0.25;
+}
+
 export function computeAllShortestPaths(
   data,
   graph,
@@ -101,9 +112,11 @@ export function computeAllShortestPaths(
   earlyStopIdx = -1
 ) {
   const opts = {
-    walkPenalty: 0.55,
-    xferPenalty: 1.20,
-    stationXferPenalty: 0.20,
+    streetWalkMult: 2.6,
+    streetWalkPenalty: 1.20,
+    interchangePenalty: 0.10,
+    boardingPenalty: 0.80,
+    xferPenalty: 4.5,
     busMult: 1.0,
     allowRail: true,
     ...profile
@@ -126,12 +139,30 @@ export function computeAllShortestPaths(
     for (const c of findNearestStops(data, graph.active, customOrigin.lat, customOrigin.lng, 12)) {
       addExtra(pinOIdx, { to: c.idx, dist: Math.max(0.02, c.dist), line: 'xfer:rail', mode: 'walk' });
     }
+  } else if (startIdx >= 0 && startIdx < baseN) {
+    // Allow initial walking access up to 0.9 km from origin stop to nearby trunk/bus stops
+    const oNode = data.nodes[startIdx];
+    for (const c of findNearestStops(data, graph.active, oNode[2], oNode[3], 12)) {
+      if (c.idx !== startIdx && c.dist <= 0.9) {
+        addExtra(startIdx, { to: c.idx, dist: Math.max(0.02, c.dist), line: 'xfer:rail', mode: 'walk' });
+      }
+    }
   }
+
   if (hasPinD) {
     for (const c of findNearestStops(data, graph.active, customDest.lat, customDest.lng, 12)) {
       addExtra(c.idx, { to: pinDIdx, dist: Math.max(0.02, c.dist), line: 'xfer:rail', mode: 'walk' });
     }
+  } else if (earlyStopIdx >= 0 && earlyStopIdx < baseN) {
+    // Allow final walking egress up to 0.9 km to destination stop
+    const dNode = data.nodes[earlyStopIdx];
+    for (const c of findNearestStops(data, graph.active, dNode[2], dNode[3], 12)) {
+      if (c.idx !== earlyStopIdx && c.dist <= 0.9) {
+        addExtra(c.idx, { to: earlyStopIdx, dist: Math.max(0.02, c.dist), line: 'xfer:rail', mode: 'walk' });
+      }
+    }
   }
+
   if (hasPinO && hasPinD) {
     const directWalk = haversineKm(customOrigin.lat, customOrigin.lng, customDest.lat, customDest.lng) * 1.15;
     if (directWalk <= 2.5) {
@@ -143,6 +174,7 @@ export function computeAllShortestPaths(
   const realDist = new Float64Array(totalN).fill(Infinity);
   const prev = new Int32Array(totalN).fill(-1);
   const prevEdge = new Array(totalN).fill(null);
+  const lastTransitLine = new Array(totalN).fill(null);
 
   if (effectiveStart < 0 || effectiveStart >= totalN || (!hasPinO && !graph.active[effectiveStart])) {
     return { weight, realDist, prev, prevEdge, effectiveStart, pinOIdx, pinDIdx };
@@ -159,30 +191,42 @@ export function computeAllShortestPaths(
     if (earlyStopIdx >= 0 && u === earlyStopIdx) break;
     const baseEdges = u < baseN ? graph.adj[u] : [];
     const pinEdges = extraOut.get(u) || [];
-    const prevL = prevEdge[u]?.line;
+    const uTransitLine = lastTransitLine[u];
 
-    const isRailNode = u < baseN && (data.nodes[u][4] === 'REM' || data.nodes[u][4] === 'STM Metro' || data.nodes[u][4] === 'exo Train');
     for (const edges of [baseEdges, pinEdges]) {
-      const prevMode = prevEdge[u]?.mode;
       for (let i = 0; i < edges.length; i++) {
         const e = edges[i];
-        // Never chain consecutive walk edges (prevents walking stop-to-stop-to-stop)
-        if (prevMode === 'walk' && e.mode === 'walk') continue;
         if (!opts.allowRail && (e.mode === 'rem' || e.mode === 'metro' || e.mode === 'exo_train')) continue;
-        const toRail = e.to < baseN && (data.nodes[e.to][4] === 'REM' || data.nodes[e.to][4] === 'STM Metro' || data.nodes[e.to][4] === 'exo Train');
-        const isStationInterchange = e.mode === 'walk' && isRailNode && toRail && e.dist <= 0.25;
         const isBus = e.mode === 'stm_bus' || e.mode === 'stl_bus' || e.mode === 'exo_bus';
-        const modeCost = e.dist * (isBus ? opts.busMult : (e.mode === 'walk' ? (isStationInterchange ? 1.0 : 2.2) : 1.0));
-        const wp = e.mode === 'walk' ? (isStationInterchange ? 0.05 : opts.walkPenalty) : 0;
-        const xp = prevL && prevL !== e.line && e.mode !== 'walk'
-          ? (isRailNode ? opts.stationXferPenalty : opts.xferPenalty)
-          : 0;
-        const altW = w + modeCost + wp + xp;
+        let stepWeight = 0;
+        let nextTransitLine = uTransitLine;
+
+        if (e.mode === 'walk') {
+          if (isIndoorStationInterchange(data, u, e.to, e.dist)) {
+            stepWeight = e.dist + opts.interchangePenalty;
+          } else if (u === effectiveStart || e.to === earlyStopIdx) {
+            // Origin/destination access walk: mild penalty so walking to a direct bus beats transferring
+            stepWeight = e.dist * 1.4 + 0.15;
+          } else {
+            // Mid-trip street walk: strongly discouraged
+            stepWeight = e.dist * opts.streetWalkMult + opts.streetWalkPenalty;
+          }
+        } else {
+          const modeCost = e.dist * (isBus ? opts.busMult : 1.0);
+          // True transit-to-transit transfer penalty even across an intermediate walk leg
+          const isNewBoard = uTransitLine !== e.line;
+          const bp = isNewBoard ? (uTransitLine ? opts.xferPenalty : opts.boardingPenalty) : 0;
+          stepWeight = modeCost + bp;
+          nextTransitLine = e.line;
+        }
+
+        const altW = w + stepWeight;
         if (altW < weight[e.to]) {
           weight[e.to] = altW;
           realDist[e.to] = realDist[u] + e.dist;
           prev[e.to] = u;
           prevEdge[e.to] = e;
+          lastTransitLine[e.to] = nextTransitLine;
           heap.push([altW, e.to]);
         }
       }
@@ -240,7 +284,7 @@ export function computeCommuteOptions(data, graph, originIdx, destIdx, customOri
         originIdx,
         customOrigin,
         customDest,
-        { busMult: 2.2, walkPenalty: 0.65, xferPenalty: 1.50, stationXferPenalty: 0.20 },
+        { busMult: 2.4, streetWalkMult: 2.2, streetWalkPenalty: 0.55, xferPenalty: 2.5 },
         effectiveDest
       )
     },
@@ -253,7 +297,7 @@ export function computeCommuteOptions(data, graph, originIdx, destIdx, customOri
         originIdx,
         customOrigin,
         customDest,
-        { xferPenalty: 4.5, walkPenalty: 0.80, stationXferPenalty: 1.00 },
+        { xferPenalty: 6.5, streetWalkMult: 2.5, streetWalkPenalty: 0.80 },
         effectiveDest
       )
     },
@@ -266,7 +310,7 @@ export function computeCommuteOptions(data, graph, originIdx, destIdx, customOri
         originIdx,
         customOrigin,
         customDest,
-        { allowRail: false, walkPenalty: 0.55, xferPenalty: 2.0, stationXferPenalty: 2.0 },
+        { allowRail: false, streetWalkMult: 2.2, streetWalkPenalty: 0.55, xferPenalty: 3.5 },
         effectiveDest
       )
     }

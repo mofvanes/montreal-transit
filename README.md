@@ -27,3 +27,7 @@ python3 -m http.server 8000
 ```
 
 Then open `http://localhost:8000/`.
+
+## Credits
+
+Built with **Gemini** using official open GTFS schedules from STM, STL, exo, and ARTM.

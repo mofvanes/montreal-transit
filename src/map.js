@@ -38,7 +38,7 @@ export function setMapCursor(pinMode) {
   el.style.cursor = pinMode ? 'crosshair' : '';
 }
 
-export function drawRailBackbone(data, includeUpcoming) {
+export function drawRailBackbone(data, includeUpcoming, includeExoTrain = true) {
   initMapIfNeeded();
   if (!MAP || !BACKBONE_LAYER) return;
   const L = window.L;
@@ -50,6 +50,7 @@ export function drawRailBackbone(data, includeUpcoming) {
     if (u > v) continue;
     const lobj = data.lines[lineKey];
     if (lobj?.upcoming && !includeUpcoming) continue;
+    if (mode === 'exo_train' && !includeExoTrain) continue;
     const nu = data.nodes[u];
     const nv = data.nodes[v];
     if (!includeUpcoming && (nu[7] === 'upcoming' || nv[7] === 'upcoming')) continue;

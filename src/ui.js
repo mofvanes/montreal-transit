@@ -100,13 +100,14 @@ function fmtCA(v) {
   return `CA$${v.toFixed(2)}`;
 }
 
-export function populateStopDropdown(data, selectId, agencyVal, query, currentIdx, includeUpcoming) {
+export function populateStopDropdown(data, selectId, agencyVal, query, currentIdx, includeUpcoming, includeExoTrain = true) {
   const sel = document.getElementById(selectId);
   const q = query.trim().toLowerCase();
   const matches = [];
   for (let i = 0; i < data.nodes.length; i++) {
     const n = data.nodes[i];
     if (!includeUpcoming && n[7] === 'upcoming') continue;
+    if (!includeExoTrain && n[4] === 'exo Train') continue;
     if (agencyVal !== 'all' && n[4] !== agencyVal) continue;
     if (q) {
       const codeStr = (n[8] || '').toLowerCase();

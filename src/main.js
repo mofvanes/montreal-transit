@@ -15,6 +15,7 @@ const state = {
   railDistMode: 'track',
   includeCapital: false,
   includeUpcoming: false,
+  includeExoTrain: true,
   fareOption: 'reg1',
   monthlyTrips: 40,
   rates: { ...DEFAULT_OP_RATES },
@@ -58,25 +59,52 @@ async function boot() {
   state.originIdx = idToIdx['rem:PTC'] ?? 0;
   state.destIdx = idToIdx['metro:berri-uqam'] ?? 1;
 
-  let graph = buildAdjacency(data, state.includeUpcoming, state.railDistMode);
-  drawRailBackbone(data, state.includeUpcoming);
+  let graph = buildAdjacency(data, state.includeUpcoming, state.railDistMode, state.includeExoTrain);
+  drawRailBackbone(data, state.includeUpcoming, state.includeExoTrain);
 
   setMapClickHandler((lat, lng) => {
     if (!state.pinMode) return;
     if (state.pinMode === 'origin') state.customOrigin = { lat, lng };
     else if (state.pinMode === 'dest') state.customDest = { lat, lng };
     state.pinMode = null;
-    updatePinButtons();
+    document.getElementById('include-exo-train').addEventListener('change', (e) => {
+    state.includeExoTrain = e.target.checked;
+    graph = buildAdjacency(data, state.includeUpcoming, state.railDistMode, state.includeExoTrain);
+    drawRailBackbone(data, state.includeUpcoming, state.includeExoTrain);
+    refreshOrigin();
+    refreshDest();
+    renderApp(data, graph, state, true);
+  });
+
+  updatePinButtons();
     renderApp(data, graph, state, true);
   });
 
   document.getElementById('pin-origin-btn').addEventListener('click', () => {
     state.pinMode = state.pinMode === 'origin' ? null : 'origin';
-    updatePinButtons();
+    document.getElementById('include-exo-train').addEventListener('change', (e) => {
+    state.includeExoTrain = e.target.checked;
+    graph = buildAdjacency(data, state.includeUpcoming, state.railDistMode, state.includeExoTrain);
+    drawRailBackbone(data, state.includeUpcoming, state.includeExoTrain);
+    refreshOrigin();
+    refreshDest();
+    renderApp(data, graph, state, true);
+  });
+
+  updatePinButtons();
   });
   document.getElementById('pin-dest-btn').addEventListener('click', () => {
     state.pinMode = state.pinMode === 'dest' ? null : 'dest';
-    updatePinButtons();
+    document.getElementById('include-exo-train').addEventListener('change', (e) => {
+    state.includeExoTrain = e.target.checked;
+    graph = buildAdjacency(data, state.includeUpcoming, state.railDistMode, state.includeExoTrain);
+    drawRailBackbone(data, state.includeUpcoming, state.includeExoTrain);
+    refreshOrigin();
+    refreshDest();
+    renderApp(data, graph, state, true);
+  });
+
+  updatePinButtons();
   });
   document.getElementById('clear-origin-pin').addEventListener('click', () => {
     state.customOrigin = null;
@@ -89,7 +117,7 @@ async function boot() {
 
   document.getElementById('rail-dist-mode').addEventListener('change', (e) => {
     state.railDistMode = e.target.value;
-    graph = buildAdjacency(data, state.includeUpcoming, state.railDistMode);
+    graph = buildAdjacency(data, state.includeUpcoming, state.railDistMode, state.includeExoTrain);
     renderApp(data, graph, state, false);
   });
 
@@ -115,8 +143,8 @@ async function boot() {
       document.getElementById('dest-agency').value = 'all';
       document.getElementById('origin-search').value = '';
       document.getElementById('dest-search').value = '';
-      populateStopDropdown(data, 'origin-select', 'all', '', state.originIdx, state.includeUpcoming);
-      populateStopDropdown(data, 'dest-select', 'all', '', state.destIdx, state.includeUpcoming);
+      populateStopDropdown(data, 'origin-select', 'all', '', state.originIdx, state.includeUpcoming, state.includeExoTrain);
+      populateStopDropdown(data, 'dest-select', 'all', '', state.destIdx, state.includeUpcoming, state.includeExoTrain);
       renderApp(data, graph, state, true);
     });
   });
@@ -161,7 +189,8 @@ async function boot() {
       document.getElementById('origin-agency').value,
       document.getElementById('origin-search').value,
       state.originIdx,
-      state.includeUpcoming
+      state.includeUpcoming,
+      state.includeExoTrain
     );
     if (picked !== null && picked !== state.originIdx) {
       state.customOrigin = null;
@@ -176,7 +205,8 @@ async function boot() {
       document.getElementById('dest-agency').value,
       document.getElementById('dest-search').value,
       state.destIdx,
-      state.includeUpcoming
+      state.includeUpcoming,
+      state.includeExoTrain
     );
     if (picked !== null && picked !== state.destIdx) {
       state.customDest = null;
@@ -227,8 +257,17 @@ async function boot() {
 
   document.getElementById('include-upcoming').addEventListener('change', (e) => {
     state.includeUpcoming = e.target.checked;
-    graph = buildAdjacency(data, state.includeUpcoming, state.railDistMode);
-    drawRailBackbone(data, state.includeUpcoming);
+    graph = buildAdjacency(data, state.includeUpcoming, state.railDistMode, state.includeExoTrain);
+    drawRailBackbone(data, state.includeUpcoming, state.includeExoTrain);
+    refreshOrigin();
+    refreshDest();
+    renderApp(data, graph, state, true);
+  });
+
+  document.getElementById('include-exo-train').addEventListener('change', (e) => {
+    state.includeExoTrain = e.target.checked;
+    graph = buildAdjacency(data, state.includeUpcoming, state.railDistMode, state.includeExoTrain);
+    drawRailBackbone(data, state.includeUpcoming, state.includeExoTrain);
     refreshOrigin();
     refreshDest();
     renderApp(data, graph, state, true);
