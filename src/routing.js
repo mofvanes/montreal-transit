@@ -101,8 +101,9 @@ export function computeAllShortestPaths(
   earlyStopIdx = -1
 ) {
   const opts = {
-    walkPenalty: 0.20,
+    walkPenalty: 0.55,
     xferPenalty: 1.20,
+    stationXferPenalty: 0.20,
     busMult: 1.0,
     allowRail: true,
     ...profile
@@ -160,14 +161,22 @@ export function computeAllShortestPaths(
     const pinEdges = extraOut.get(u) || [];
     const prevL = prevEdge[u]?.line;
 
+    const isRailNode = u < baseN && (data.nodes[u][4] === 'REM' || data.nodes[u][4] === 'STM Metro' || data.nodes[u][4] === 'exo Train');
     for (const edges of [baseEdges, pinEdges]) {
+      const prevMode = prevEdge[u]?.mode;
       for (let i = 0; i < edges.length; i++) {
         const e = edges[i];
+        // Never chain consecutive walk edges (prevents walking stop-to-stop-to-stop)
+        if (prevMode === 'walk' && e.mode === 'walk') continue;
         if (!opts.allowRail && (e.mode === 'rem' || e.mode === 'metro' || e.mode === 'exo_train')) continue;
+        const toRail = e.to < baseN && (data.nodes[e.to][4] === 'REM' || data.nodes[e.to][4] === 'STM Metro' || data.nodes[e.to][4] === 'exo Train');
+        const isStationInterchange = e.mode === 'walk' && isRailNode && toRail && e.dist <= 0.25;
         const isBus = e.mode === 'stm_bus' || e.mode === 'stl_bus' || e.mode === 'exo_bus';
-        const modeCost = e.dist * (isBus ? opts.busMult : 1.0);
-        const wp = e.mode === 'walk' ? opts.walkPenalty : 0;
-        const xp = prevL && prevL !== e.line && e.mode !== 'walk' ? opts.xferPenalty : 0;
+        const modeCost = e.dist * (isBus ? opts.busMult : (e.mode === 'walk' ? (isStationInterchange ? 1.0 : 2.2) : 1.0));
+        const wp = e.mode === 'walk' ? (isStationInterchange ? 0.05 : opts.walkPenalty) : 0;
+        const xp = prevL && prevL !== e.line && e.mode !== 'walk'
+          ? (isRailNode ? opts.stationXferPenalty : opts.xferPenalty)
+          : 0;
         const altW = w + modeCost + wp + xp;
         if (altW < weight[e.to]) {
           weight[e.to] = altW;
@@ -231,7 +240,7 @@ export function computeCommuteOptions(data, graph, originIdx, destIdx, customOri
         originIdx,
         customOrigin,
         customDest,
-        { busMult: 2.2, walkPenalty: 0.25, xferPenalty: 1.50 },
+        { busMult: 2.2, walkPenalty: 0.65, xferPenalty: 1.50, stationXferPenalty: 0.20 },
         effectiveDest
       )
     },
@@ -244,7 +253,7 @@ export function computeCommuteOptions(data, graph, originIdx, destIdx, customOri
         originIdx,
         customOrigin,
         customDest,
-        { xferPenalty: 4.5, walkPenalty: 0.25 },
+        { xferPenalty: 4.5, walkPenalty: 0.80, stationXferPenalty: 1.00 },
         effectiveDest
       )
     },
@@ -257,7 +266,7 @@ export function computeCommuteOptions(data, graph, originIdx, destIdx, customOri
         originIdx,
         customOrigin,
         customDest,
-        { allowRail: false, walkPenalty: 0.20, xferPenalty: 2.0 },
+        { allowRail: false, walkPenalty: 0.55, xferPenalty: 2.0, stationXferPenalty: 2.0 },
         effectiveDest
       )
     }
