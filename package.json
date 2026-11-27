@@ -1,0 +1,7 @@
+{
+  "name": "montreal-multimodal-transit-calculator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Greater Montreal Multimodal Transit (REM, STM Metro, STM Bus, STL Bus, exo Bus) Operating Cost & 2026 ARTM Fare Calculator"
+}
